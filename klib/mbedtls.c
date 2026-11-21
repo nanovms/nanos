@@ -20,6 +20,7 @@ typedef struct tls_conn {
         tls_open,
         tls_closing,
     } state;
+    boolean in_close;
     struct refcount refcount;
     closure_struct(thunk, free);
 } *tls_conn;
@@ -34,6 +35,9 @@ static struct {
 
 static void tls_close(tls_conn conn)
 {
+    if (conn->in_close)
+        return;
+    conn->in_close = true;
     if (conn->app_in) {
         input_buffer_handler app_in = conn->app_in;
         conn->app_in = 0;
@@ -43,13 +47,13 @@ static void tls_close(tls_conn conn)
         conn->app_ch = 0;
         apply(app_ch, 0);   /* notify connection failure to application layer */
     }
-    if (conn->out) {
-        buffer_handler out = conn->out;
-        conn->out = 0;
+    buffer_handler out = conn->out;
+    conn->out = 0;
+    conn->in_close = false;
+    if (out)
         apply(out, 0);  /* close underlying TCP connection */
-    } else {
+    else
         refcount_release(&conn->refcount);
-    }
 }
 
 static int tls_send(void *ctx, const unsigned char *buf, size_t len)
@@ -242,6 +246,7 @@ int tls_connect(ip_addr_t *addr, u16 port, connection_handler ch)
     conn->app_ch = ch;
     conn->app_in = 0;
     conn->incoming = conn->outgoing = 0;
+    conn->in_close = false;
     init_refcount(&conn->refcount, 1, init_closure_func(&conn->free, thunk, tls_conn_free));
     status s = direct_connect(tls.h, addr, port,
                               init_closure_func(&conn->ch, connection_handler, tls_conn_handler));
