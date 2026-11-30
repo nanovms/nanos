@@ -376,6 +376,84 @@ static void hint_and_fixed_test(void)
         test_error("unaligned fixed map should have returned EINVAL, not %d", errno);
 }
 
+static void hint_range_test(void)
+{
+    u8 *hint = mmap(NULL, 4 * PAGESIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (hint == MAP_FAILED)
+        test_perror("hint range mmap");
+    munmap(hint, 4 * PAGESIZE);
+
+    /* a length that exceeds the user address space must be rejected, with or without a hint */
+    void *addr = mmap(hint, 0xFFFFFFFF99999999ull, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (addr != MAP_FAILED)
+        test_error("mmap with huge length and hint returned %p", addr);
+    if (errno != ENOMEM)
+        test_error("mmap with huge length and hint should have returned ENOMEM, not %d", errno);
+    addr = mmap(NULL, 0xFFFFFFFF99999999ull, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (addr != MAP_FAILED)
+        test_error("mmap with huge length returned %p", addr);
+    if (errno != ENOMEM)
+        test_error("mmap with huge length should have returned ENOMEM, not %d", errno);
+
+    /* a length that wraps around when rounded up to a page is out of memory, not invalid */
+    addr = mmap(NULL, 0xFFFFFFFFFFFFF001ull, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (addr != MAP_FAILED)
+        test_error("mmap with wrapping length returned %p", addr);
+    if (errno != ENOMEM)
+        test_error("mmap with wrapping length should have returned ENOMEM, not %d", errno);
+    addr = mmap(NULL, 0xFFFFFFFF99999999ull, PROT_NONE, MAP_ANONYMOUS, -1, 0);
+    if (addr != MAP_FAILED)
+        test_error("mmap with huge length and invalid type returned %p", addr);
+    if (errno != ENOMEM)
+        test_error("mmap with huge length and invalid type should have returned ENOMEM, not %d",
+                   errno);
+    addr = mmap(NULL, 0, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (addr != MAP_FAILED)
+        test_error("mmap with zero length returned %p", addr);
+    if (errno != EINVAL)
+        test_error("mmap with zero length should have returned EINVAL, not %d", errno);
+
+    /* a hint that is outside of the user address space must be ignored */
+    void *bad_hint = (void *)0xFFFFFFFFFFFF0000ull;
+    addr = mmap(bad_hint, PAGESIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (addr == MAP_FAILED)
+        test_perror("mmap with hint outside user space");
+    if (addr == bad_hint)
+        test_error("hint outside user space should have been ignored");
+    munmap(addr, PAGESIZE);
+
+    /* a hint whose range wraps around the end of the address space must be ignored */
+    bad_hint = (void *)0xFFFFFFFFFFFFF000ull;
+    addr = mmap(bad_hint, 2 * PAGESIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (addr == MAP_FAILED)
+        test_perror("mmap with wrapping hint");
+    if (addr == bad_hint)
+        test_error("wrapping hint should have been ignored");
+    munmap(addr, 2 * PAGESIZE);
+
+#if defined(__x86_64__) || defined(__riscv)
+    /* a hint whose range crosses the end of the user address space must be ignored */
+    bad_hint = (void *)0x00007FFFFFFFF000ull;
+    addr = mmap(bad_hint, 2 * PAGESIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (addr == MAP_FAILED)
+        test_perror("mmap with hint crossing user space limit");
+    if (addr == bad_hint)
+        test_error("hint crossing user space limit should have been ignored");
+    munmap(addr, 2 * PAGESIZE);
+#endif
+
+    /* a valid hint is honored, and the resulting mapping can be modified in place */
+    addr = mmap(hint, 4 * PAGESIZE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (addr == MAP_FAILED)
+        test_perror("mmap with valid hint");
+    if (addr != hint)
+        test_error("valid hint not taken (%p, expected %p)", addr, hint);
+    if (mprotect(hint + 2 * PAGESIZE, PAGESIZE, PROT_READ | PROT_WRITE))
+        test_perror("mprotect in hinted mapping");
+    hint[2 * PAGESIZE] = 1;
+    munmap(hint, 4 * PAGESIZE);
+}
+
 /* This used to be 32GB, which would not pass under Linux... */
 #define LARGE_MMAP_SIZE (4ull << 30)
 
@@ -672,6 +750,7 @@ static void mmap_test(void)
     check_zeropage_test();
     vmap_merge_test();
     hint_and_fixed_test();
+    hint_range_test();
 
     printf("  performing large mmap...\n");
     large_mmap_test();

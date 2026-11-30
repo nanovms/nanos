@@ -1267,9 +1267,13 @@ static sysreturn mmap(void *addr, u64 length, int prot, int flags, int fd, u64 o
 {
     process p = current->p;
 
-    u64 len = pad(length, PAGESIZE);
-    if (len == 0)
+    if (length == 0)
         return -EINVAL;
+
+    /* a length that does not fit in the user address space can never be satisfied */
+    u64 len = pad(length, PAGESIZE);
+    if (len == 0 || len > USER_LIMIT)
+        return -ENOMEM;
 
     /* validate parameters and determine vmap flags */
     u64 vmflags = VMAP_FLAG_MMAP;
@@ -1330,7 +1334,10 @@ static sysreturn mmap(void *addr, u64 length, int prot, int flags, int fd, u64 o
         }
     } else if (q.start != 0) {
         q = irangel(pad(q.start, PAGESIZE), len);
-        if (rangemap_range_intersects(p->vmaps, q)) {
+        if (!validate_mmap_range(p, q)) {
+            thread_log(current, "   hint %R invalid, reverting to allocation", q);
+            q.start = 0;
+        } else if (rangemap_range_intersects(p->vmaps, q)) {
             thread_log(current, "   hint %R collides, reverting to allocation", q);
             q.start = 0;
         }
