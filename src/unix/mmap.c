@@ -774,10 +774,13 @@ sysreturn mremap(void *old_address, u64 old_size, u64 new_size, int flags, void 
     range old = irangel(u64_from_pointer(old_address), old_size);
     if ((old.start & PAGEMASK) ||
         (flags & ~(MREMAP_MAYMOVE | MREMAP_FIXED)) ||
-        new_size == 0 ||
+        pad(new_size, PAGESIZE) == 0 ||
         (old_size == 0 && (flags & MREMAP_MAYMOVE) == 0)) {
         return -EINVAL;
     }
+
+    if (old.end < old.start)
+        return -EINVAL;
 
     /* begin locked portion...no direct returns */
     vmap_lock(p);
@@ -825,7 +828,7 @@ sysreturn mremap(void *old_address, u64 old_size, u64 new_size, int flags, void 
             /* grow check */
             new = irangel(old.start, new_size);
             range delta = irange(old.end, new.end);
-            if (rangemap_range_intersects(p->vmaps, delta)) {
+            if (!validate_mmap_range(p, new) || rangemap_range_intersects(p->vmaps, delta)) {
                 /* collision; allocate new */
                 if ((flags & MREMAP_MAYMOVE) == 0) {
                     rv = -ENOMEM;
@@ -1097,6 +1100,8 @@ sysreturn mprotect(void * addr, u64 len, int prot)
     u64 padlen = pad(len, PAGESIZE);
     if ((where & MASK(PAGELOG)))
         return -EINVAL;
+    if (padlen == 0)
+        return -ENOMEM;
 
     u64 new_vmflags = 0;
     if ((prot & PROT_READ))
@@ -1241,10 +1246,17 @@ static sysreturn msync(void *addr, u64 length, int flags)
         (flags & syncflags) == syncflags)
         return -EINVAL;
 
+    /* a length that is zero once padded is an empty range */
+    u64 padlen = pad(length, PAGESIZE);
+    if (padlen == 0)
+        return 0;
+    if (u64_from_pointer(addr) + padlen < u64_from_pointer(addr))
+        return -ENOMEM;
+
     boolean have_gap = false;
     if (flags & MS_SYNC) {
         process p = current->p;
-        range q = irangel(u64_from_pointer(addr), pad(length, PAGESIZE));
+        range q = irangel(u64_from_pointer(addr), padlen);
         have_gap = (vmap_range_walk(p, q, stack_closure_func(vmap_handler, msync_vmap), false) ==
                 RM_ABORT);
     }
@@ -1462,11 +1474,12 @@ static sysreturn munmap(void *addr, u64 length)
     process p = current->p;
 
     u64 where = u64_from_pointer(addr);
-    if ((where & MASK(PAGELOG)) || length == 0)
+    u64 len = pad(length, PAGESIZE);
+    if ((where & MASK(PAGELOG)) || len == 0 || where > USER_LIMIT || len > USER_LIMIT - where)
         return -EINVAL;
 
     vmap_lock(p);
-    process_remove_range_locked(p, irangel(where, pad(length, PAGESIZE)), true);
+    process_remove_range_locked(p, irangel(where, len), true);
     vmap_unlock(p);
     return 0;
 }

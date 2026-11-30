@@ -547,8 +547,8 @@ static void iour_test_basic(void)
     test_assert((ptr == MAP_FAILED) && (errno == EINVAL));
 
     ptr = mmap(0, -1ULL, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, fd,
-        IORING_OFF_SQ_RING);  /* invalid length */
-    test_assert((ptr == MAP_FAILED) && (errno == EINVAL));
+        IORING_OFF_SQ_RING);  /* invalid length (not representable in whole pages) */
+    test_assert((ptr == MAP_FAILED) && (errno == ENOMEM));
 
     test_assert(close(fd) == 0);
 
