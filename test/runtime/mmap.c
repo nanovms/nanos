@@ -41,6 +41,31 @@ typedef struct {
     } mremap;
 } problem_size_t;
 
+#ifdef __aarch64__
+#define TEST_USER_LIMIT 0x1000000000000ull
+#else
+#define TEST_USER_LIMIT 0x800000000000ull
+#endif
+
+/* The tests that depend on TEST_USER_LIMIT do not apply on a host whose user space is larger
+   (e.g. a host with a larger virtual address space), where addresses above it can be mapped. */
+static bool user_limit_applies(void)
+{
+    static int applies = -1;
+
+    if (applies < 0) {
+        void *p = mmap((void *)TEST_USER_LIMIT, PAGESIZE, PROT_NONE,
+                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        applies = (p == MAP_FAILED) || (p != (void *)TEST_USER_LIMIT);
+        if (p != MAP_FAILED)
+            munmap(p, PAGESIZE);
+        if (!applies)
+            printf("skipping tests that assume the user space ends at TEST_USER_LIMIT: "
+                   "this host maps above it\n");
+    }
+    return applies;
+}
+
 static problem_size_t problem_size_basic = {
     .mmap = {
         .nr_mmaps = 300,
@@ -431,16 +456,17 @@ static void hint_range_test(void)
         test_error("wrapping hint should have been ignored");
     munmap(addr, 2 * PAGESIZE);
 
-#if defined(__x86_64__) || defined(__riscv)
     /* a hint whose range crosses the end of the user address space must be ignored */
-    bad_hint = (void *)0x00007FFFFFFFF000ull;
-    addr = mmap(bad_hint, 2 * PAGESIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (addr == MAP_FAILED)
-        test_perror("mmap with hint crossing user space limit");
-    if (addr == bad_hint)
-        test_error("hint crossing user space limit should have been ignored");
-    munmap(addr, 2 * PAGESIZE);
-#endif
+    if (user_limit_applies()) {
+        bad_hint = (void *)(TEST_USER_LIMIT - PAGESIZE);
+        addr = mmap(bad_hint, 2 * PAGESIZE, PROT_READ | PROT_WRITE,
+                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (addr == MAP_FAILED)
+            test_perror("mmap with hint crossing user space limit");
+        if (addr == bad_hint)
+            test_error("hint crossing user space limit should have been ignored");
+        munmap(addr, 2 * PAGESIZE);
+    }
 
     /* a valid hint is honored, and the resulting mapping can be modified in place */
     addr = mmap(hint, 4 * PAGESIZE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -534,6 +560,32 @@ static void length_overflow_test(void)
     if (r != MAP_FAILED)
         test_error("mremap of a wrapping old range returned %p", r);
     len_check("mremap of a wrapping old range", errno, EINVAL);
+    len_check_intact(p, 1);
+    munmap(p, PAGESIZE);
+
+    /* a fixed mapping that does not fit in the user space is out of memory */
+    if (user_limit_applies()) {
+        r = mmap((void *)(16 * PAGESIZE), TEST_USER_LIMIT - 8 * PAGESIZE, PROT_NONE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (r != MAP_FAILED)
+            test_error("fixed mmap beyond the user space returned %p", r);
+        len_check("fixed mmap beyond the user space", errno, ENOMEM);
+    }
+
+    /* ranges that wrap around the end of the address space, or exceed the user space */
+    p = len_map(1);
+    len_check("msync with an end that wraps", len_errno(msync(p, 0 - (uintptr_t)p, MS_SYNC)),
+              ENOMEM);
+    len_check("mprotect with an end that wraps",
+              len_errno(mprotect(p, 0 - (uintptr_t)p, PROT_READ)), ENOMEM);
+    len_check_intact(p, 1);
+    if (user_limit_applies()) {
+        len_check("munmap above the user space",
+                  len_errno(munmap((void *)(TEST_USER_LIMIT + PAGESIZE), PAGESIZE)), EINVAL);
+        len_check("munmap crossing the end of the user space",
+                  len_errno(munmap((void *)(TEST_USER_LIMIT - PAGESIZE), 2 * PAGESIZE)), EINVAL);
+    }
+    len_check("munmap with zero length", len_errno(munmap(p, 0)), EINVAL);
     len_check_intact(p, 1);
     munmap(p, PAGESIZE);
 }

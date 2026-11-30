@@ -1335,7 +1335,10 @@ static sysreturn mmap(void *addr, u64 length, int prot, int flags, int fd, u64 o
 	if (q.start & MASK(PAGELOG)) {
 	    goto out_unlock;
 	}
-        if (!validate_mmap_range(p, q)) {
+        if (q.start < p->mmap_min_addr)
+            goto out_unlock;
+        if (!range_valid(q) || q.end > USER_LIMIT) {
+            ret = -ENOMEM;
             goto out_unlock;
         }
         if ((flags & MAP_FIXED_NOREPLACE) &&
