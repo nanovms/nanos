@@ -102,6 +102,16 @@ netvsc_xmit_completion(void *context)
 {
     netvsc_packet *packet = (netvsc_packet *)context;
 
+    /*
+     * The transmit is zero-copy: the packet's page buffers point at the
+     * payload pages of the pbuf chain, which the host reads asynchronously.
+     * Now that the send has completed (or been abandoned), the host is done
+     * with those pages, so release the reference taken in low_level_output().
+     */
+    struct pbuf *p = (struct pbuf *)packet->compl.send.send_completion_tid;
+    if (p != NULL)
+        pbuf_free(p);
+
     uint8_t *buf = ((uint8_t *)packet) - NETVSC_NV_PACKET_OFFSET_IN_BUF;
 
     deallocate(packet->device->device->general, buf, NETVSC_NV_BUF_SIZE_NO_VLAN);
@@ -186,9 +196,24 @@ low_level_output(struct netif *netif, struct pbuf *p)
 
     packet->device = hn->hn_dev_obj;
 
+    /*
+     * The send is zero-copy: the page buffers above reference the payload
+     * pages of the pbuf chain, and the host reads them asynchronously until
+     * the send completion is delivered. Take a reference on the pbuf so that
+     * the stack cannot free (and recycle) it while the host is still reading
+     * its pages; the reference is released in netvsc_xmit_completion() via
+     * send_completion_tid, on either the completion or the give-up path.
+     */
+    pbuf_ref(p);
+
     int retries = 0;
 retry_send:
-    /* Set the completion routine */
+    /*
+     * Set the completion routine.  These context pointers must be (re)set on
+     * every attempt because hv_rf_on_send() overwrites on_send_completion and
+     * send_completion_context with its own filter context (send_completion_tid
+     * is left untouched, so the pbuf reference survives the indirection).
+     */
     packet->compl.send.on_send_completion = netvsc_xmit_completion;
     packet->compl.send.send_completion_context = packet;
     packet->compl.send.send_completion_tid = (uint64_t)p;
@@ -215,15 +240,9 @@ retry_send:
         }
 
         /*
-         * Null the mbuf pointer so the completion function
-         * does not free the mbuf chain.  We just pushed the
-         * mbuf chain back on the if_snd queue.
-         */
-        packet->compl.send.send_completion_tid = 0;
-
-        /*
-         * Release the resources since we will not get any
-         * send completion
+         * Release the resources since we will not get any send completion.
+         * netvsc_xmit_completion() also drops the pbuf reference taken above
+         * (send_completion_tid is still set), so the pbuf is not leaked.
          */
         netvsc_xmit_completion(packet);
 
