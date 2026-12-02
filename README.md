@@ -234,7 +234,7 @@ goals. We may reject prs if they violate either of these conditions.
 
 If you are planning on spending more than a day to fix something
 it's probably wise to approach the topic in an issue with your planned
-fix before commiting to work.
+fix before committing to work.
 
 Also, NanoVMs has paid kernel engineers with internal roadmaps so it's
 wise to check in with us first before grabbing a tkt. Tickets tagged
@@ -309,7 +309,7 @@ Note: Nanos is open source, Apache2, however the builds that NanoVMs
 provides are not. Those using binary builds with over 50 employees must
 get a commercial subscription or you may freely build from source.
 
-Similarily if you need something done *now* or want immediate attention to an issue
+Similarly if you need something done *now* or want immediate attention to an issue
 NanoVMs offers [paid support plans](https://nanovms.com/services/subscription).
 
 If you need email or drift support you will need to sign up for a support plan.
@@ -318,4 +318,4 @@ If you'd like more in-depth help reach out to the nanovms folks via drift or ema
 
 # AI
 
-Please avoid submitting large AI made prs. If it's too large to review than it won't be reviwed. If you don't understand the code in the pr then it's not appropriate to submit.
+Please avoid submitting large AI made prs. If it's too large to review than it won't be reviewed. If you don't understand the code in the pr then it's not appropriate to submit.
