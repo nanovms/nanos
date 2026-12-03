@@ -318,4 +318,4 @@ If you'd like more in-depth help reach out to the nanovms folks via drift or ema
 
 # AI
 
-Please avoid submitting large AI made prs. If it's too large to review than it won't be reviewed. If you don't understand the code in the pr then it's not appropriate to submit.
+Please avoid submitting large AI made prs. If it's too large to review than it won't be reviewed. If you don't understand the code in the pr then it's not appropriate to submit. Issues, pr comments and bug reports should all be human authored.
