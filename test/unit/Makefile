@@ -22,6 +22,7 @@ PROGRAMS= \
 	random_test \
 	rbtree_test \
 	table_test \
+	tls_test \
 	tuple_test \
 	udp_test \
 	vector_test
@@ -41,6 +42,13 @@ SRCS-closure_test= \
 	$(CURDIR)/closure_test.c \
 	$(RUNTIME)\
 	$(SRCDIR)/unix_process/unix_process_runtime.c
+
+SRCS-tls_test= \
+	$(CURDIR)/tls_test.c \
+	$(RUNTIME)\
+	$(SRCDIR)/unix_process/unix_process_runtime.c
+
+CFLAGS-tls_test.c=	-I$(CURDIR)/tls_test
 
 SRCS-id_heap_test= \
 	$(CURDIR)/id_heap_test.c \
