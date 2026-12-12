@@ -182,7 +182,7 @@
 #define __physical_from_virtual_locked(v) ({                            \
             register u64 __r;                                           \
             register u64 __x = u64_from_pointer(v);                     \
-            asm volatile("at S1E1R, %1; mrs %0, PAR_EL1" : "=r"(__r) : "r"(__x)); \
+            asm volatile("at S1E1R, %1; isb; mrs %0, PAR_EL1" : "=r"(__r) : "r"(__x)); \
             (__r & 0x1) ? INVALID_PHYSICAL : ((__r & (MASK(47) & ~MASK(12))) | (__x & MASK(12)));})
 
 physical physical_from_virtual(void *x);
