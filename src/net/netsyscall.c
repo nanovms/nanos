@@ -2171,9 +2171,6 @@ static err_t accept_tcp_from_lwip(void * z, struct tcp_pcb * lw, err_t err)
         goto unlock_out;
     }
 
-    /* consume a slot in the lwIP listen backlog */
-    tcp_backlog_delayed(lw);
-
     wakeup_sock(s, WAKEUP_SOCK_RX);
     return ERR_OK;
   unlock_out:
